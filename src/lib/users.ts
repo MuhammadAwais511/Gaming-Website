@@ -1,6 +1,4 @@
 import crypto from "crypto";
-import fs from "fs/promises";
-import path from "path";
 
 export interface UserRecord {
   id: string;
@@ -11,37 +9,22 @@ export interface UserRecord {
   createdAt: string;
 }
 
-const dataDirectory = path.join(process.cwd(), ".data");
-const usersFile = path.join(dataDirectory, "users.json");
-
-async function ensureUsersFile() {
-  await fs.mkdir(dataDirectory, { recursive: true });
-
-  try {
-    await fs.access(usersFile);
-  } catch {
-    await fs.writeFile(usersFile, "[]", "utf8");
-  }
-}
-
-async function readUsers(): Promise<UserRecord[]> {
-  await ensureUsersFile();
-  const raw = await fs.readFile(usersFile, "utf8");
-  return JSON.parse(raw || "[]");
-}
-
-async function writeUsers(users: UserRecord[]) {
-  await ensureUsersFile();
-  await fs.writeFile(usersFile, JSON.stringify(users, null, 2));
-}
+/**
+ * ⚠️ Vercel-safe temporary storage
+ * NOTE: resets on redeploy / cold start
+ */
+let users: UserRecord[] = [];
 
 function hashPassword(password: string, salt: string) {
-  return crypto.pbkdf2Sync(password, salt, 310000, 32, "sha256").toString("hex");
+  return crypto
+    .pbkdf2Sync(password, salt, 310000, 32, "sha256")
+    .toString("hex");
 }
 
 export async function getUserByEmail(email: string) {
-  const users = await readUsers();
-  return users.find((u) => u.email === email.toLowerCase()) || null;
+  return (
+    users.find((u) => u.email === email.toLowerCase()) || null
+  );
 }
 
 export async function createUser({
@@ -53,7 +36,8 @@ export async function createUser({
   email: string;
   password: string;
 }) {
-  const users = await readUsers();
+  const existing = await getUserByEmail(email);
+  if (existing) return existing;
 
   const salt = crypto.randomBytes(16).toString("hex");
 
@@ -67,7 +51,6 @@ export async function createUser({
   };
 
   users.push(user);
-  await writeUsers(users);
 
   return user;
 }
@@ -77,5 +60,6 @@ export async function validateUser(email: string, password: string) {
   if (!user) return null;
 
   const hash = hashPassword(password, user.salt);
+
   return hash === user.passwordHash ? user : null;
 }
